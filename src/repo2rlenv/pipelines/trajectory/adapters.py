@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Iterator
 from typing import Any
 
@@ -170,6 +171,87 @@ def claude_code_to_atif(rows: list[dict], session_ref: str) -> dict:
 # --------------------------------------------------------------------------- Codex
 
 
+# Only the single-call wrapper has an unambiguous correspondence with the result.
+_EXEC = re.compile(
+    r"\s*text\s*\(\s*await\s+tools\.exec_command\s*\(\s*\{(.*)\}\s*\)\s*\)\s*(?:;\s*)?", re.S
+)
+_EXEC_FIELD = re.compile(
+    r"""\s*(["']?)(\w+)\1\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'|"""
+    r"""`(?:[^`\\$]|\$(?!\{)|\\.)*`|true|false|0|[1-9][0-9]*)\s*(?:,|$)"""
+)
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "\\": "\\", "`": "`", "$": "$", "'": "'", '"': '"'}
+_EXEC_TYPES = {
+    "cmd": str,
+    "workdir": str,
+    "login": bool,
+    "tty": bool,
+    "sandbox_permissions": str,
+    "justification": str,
+    "yield_time_ms": int,
+    "max_output_tokens": int,
+}
+
+
+def _exec_arguments(source: str) -> dict | None:
+    """Read a flat object of literals without evaluating JavaScript."""
+    wrapper = _EXEC.fullmatch(source)
+    if not wrapper:
+        return None
+    fields = wrapper[1].rstrip()
+    args: dict[str, Any] = {}
+    pos = 0
+    while pos < len(fields):
+        field = _EXEC_FIELD.match(fields, pos)
+        if not field:
+            return None
+        _, key, value = field.groups()
+        if key in args:
+            return None
+        if value[0] in ("'", "`"):
+            # Only decode simple escapes shared by JS strings and template literals.
+            value = value[1:-1].replace("\r\n", "\n").replace("\r", "\n")
+            value = re.sub(r"\\(.)", lambda m: _ESCAPES[m[1]], value)
+        else:
+            value = json.loads(value)
+        if type(value) is not _EXEC_TYPES.get(key):
+            return None
+        if isinstance(value, str) and (
+            not value or "\0" in value or re.search(r"[\ud800-\udfff]", value)
+        ):
+            return None
+        args[key] = value
+        pos = field.end()
+    return args if args.get("cmd") else None
+
+
+def _codex_exec(source: str, output: Any) -> tuple[dict, str] | None:
+    """Unwrap a literal exec_command only when the paired result is complete."""
+    try:
+        args = _exec_arguments(source)
+        if not args:
+            return None
+        if not isinstance(output, list) or len(output) != 2:
+            return None
+        if not all(isinstance(b, dict) and b.get("type") == "input_text" for b in output):
+            return None
+        header, result = output
+        label = header.get("text")
+        if not isinstance(label, str) or not label.rstrip().endswith("Output:"):
+            return None
+        data = json.loads(result["text"])
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return None
+    if (
+        not isinstance(data, dict)
+        or type(data.get("exit_code")) is not int
+        or not isinstance(data.get("output"), str)
+        or "session_id" in data
+        or re.search(r"[\ud800-\udfff]", data["output"])
+    ):
+        return None
+    return args, f"Process exited with code {data['exit_code']}\n{data['output']}"
+
+
 def codex_to_atif(rows: list[dict], session_ref: str) -> dict:
     """Codex rollout JSONL -> ATIF.
 
@@ -180,6 +262,14 @@ def codex_to_atif(rows: list[dict], session_ref: str) -> dict:
     """
     steps: list[dict] = []
     meta: dict = {}
+    wrapped: dict[str, tuple[dict, str]] = {}
+    # A wrapper must have exactly one call and one reply with this ID.
+    occurrences = Counter(
+        call_id
+        for row in rows
+        if row.get("type") == "response_item"
+        and isinstance(call_id := (row.get("payload") or {}).get("call_id"), str)
+    )
     model = None
     pending_reasoning: list[str] = []
     open_agent_step = False
@@ -251,9 +341,23 @@ def codex_to_atif(rows: list[dict], session_ref: str) -> dict:
                         "arguments": args if isinstance(args, dict) else {"value": args},
                     }
                 )
+                if (
+                    ptype == "custom_tool_call"
+                    and p["name"] == "exec"
+                    and isinstance(raw, str)
+                    and p["call_id"]
+                    and occurrences[p["call_id"]] == 2
+                ):
+                    wrapped[p["call_id"]] = step["tool_calls"][-1], raw
             elif ptype in ("function_call_output", "custom_tool_call_output"):
                 open_agent_step = False
                 out = p.get("output")
+                pending = wrapped.pop(p["call_id"], None)
+                if pending and ptype == "custom_tool_call_output":
+                    call, source = pending
+                    if parsed := _codex_exec(source, out):
+                        arguments, out = parsed
+                        call.update(function_name="exec_command", arguments=arguments)
                 out = out.get("content", json.dumps(out)) if isinstance(out, dict) else out
                 orphans += not _attach_result(steps, p["call_id"], _text_of(out))
 

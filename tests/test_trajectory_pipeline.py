@@ -107,6 +107,128 @@ def test_session_import_keeps_the_starting_directory(tmp_path, fmt, rows):
     assert trace.replay()[1].files == {"/c/work/app/src/calc.py": "ok"}
 
 
+def wrapped_exec(source, result):
+    import json
+
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    call = {"type": "custom_tool_call", "name": "exec", "call_id": "a", "input": source}
+    output = [
+        {"type": "input_text", "text": "Wall time: 0.1 seconds\nOutput:\n"},
+        {"type": "input_text", "text": json.dumps(result)},
+    ]
+    reply = {"type": "custom_tool_call_output", "call_id": "a", "output": output}
+    rows = [{"type": "response_item", "payload": p} for p in (call, reply)]
+    return Trajectory(codex_to_atif(rows, "rollout.jsonl"))
+
+
+@pytest.mark.parametrize(
+    ("source", "command", "code"),
+    [
+        (
+            r'text(await tools.exec_command({cmd:"pytest -k \"add\"",yield_time_ms:1000}))',
+            'pytest -k "add"',
+            1,
+        ),
+        ("text(await tools.exec_command({ cmd: `npm test` }));", "npm test", 0),
+    ],
+)
+def test_codex_replays_completed_literal_exec(source, command, code):
+    trace = wrapped_exec(source, {"exit_code": code, "output": "test output"})
+    [run], _ = trace.replay()
+    assert (run.command, run.exit_code) == (command, code)
+    assert run.output.endswith("test output")
+    assert trace.data["extra"]["orphan_results"] == 0
+
+
+@pytest.mark.parametrize(
+    "argument",
+    [
+        "cmd: dynamic",
+        'cmd: "pytest", login: 1',
+        'cmd: "pytest", tty: false, tty: true',
+        'cmd: "pytest", max_output_tokens: 08',
+        'cmd: "pytest", ...opts',
+        'cmd: "pytest", workdir: "/app", unknown: true',
+        r"cmd: `echo \\${cmd}`",
+        r"cmd: `echo \x41`",
+        r'cmd: "\ud800"',
+        "cmd: `pytest ${name}`",
+        'cmd: "pytest" + suffix',
+        'cmd: "pytest", workdir: dir',
+        'cmd: "pytest", cmd: "other"',
+        'cmd: "pytest"})); text(await tools.exec_command({cmd: "other"',
+    ],
+)
+def test_codex_keeps_unsupported_exec_opaque(argument):
+    source = "text(await tools.exec_command({" + argument + "}))"
+    trace = wrapped_exec(source, {"exit_code": 0, "output": "ok"})
+    assert trace.replay()[0] == []
+    assert trace.steps[0]["tool_calls"][0]["arguments"] == {"raw": source}
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"exit_code": 0, "session_id": 123, "output": "ok"},
+        {"session_id": 123, "output": "still running"},
+        {"exit_code": False, "output": "ok"},
+        {"exit_code": 0, "output": None},
+        "not a result",
+    ],
+)
+def test_codex_requires_a_completed_exec_result(result):
+    trace = wrapped_exec('text(await tools.exec_command({cmd:"pytest"}))', result)
+    assert trace.replay()[0] == []
+
+
+def test_codex_wrapped_checks_can_form_a_repair():
+    def check(step_id, code):
+        result = {"exit_code": code, "output": "FAILED" if code else "1 passed"}
+        [step] = wrapped_exec('text(await tools.exec_command({cmd:"pytest"}))', result).steps
+        return {**step, "step_id": step_id}
+
+    trace = trajectory(WRITE_BUGGY_CODE, WRITE_TEST, check(4, 1), FIX_CODE, check(6, 0))
+    trace.data["extra"] = {"cwd": "/app"}
+    [candidate] = Repair().find_candidates(trace)
+    assert candidate.changed_files == ["calc.py"]
+
+
+def test_codex_matches_literal_exec_results_by_id():
+    import json
+
+    from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
+
+    def call(key, source):
+        return {"type": "custom_tool_call", "name": "exec", "call_id": key, "input": source}
+
+    def result(key, code):
+        blocks = [
+            {"type": "input_text", "text": "Wall time: 0.1 seconds\nOutput:\n"},
+            {"type": "input_text", "text": json.dumps({"exit_code": code, "output": key})},
+        ]
+        return {"type": "custom_tool_call_output", "call_id": key, "output": blocks}
+
+    source = r"""text(await tools.exec_command({
+        workdir: '/repo', "cmd": `echo \`hello\`\npytest`, login: false, max_output_tokens: 200,
+        sandbox_permissions: "require_escalated", justification: "test",
+    }))"""
+    calls = [call("a", source), call("b", "text(await tools.exec_command({cmd:'pwd'}))")]
+    rows = [
+        {"type": "response_item", "payload": p} for p in [*calls, result("b", 0), result("a", 1)]
+    ]
+    trace = Trajectory(codex_to_atif(rows, "public"))
+    assert trace.steps[0]["tool_calls"][0]["arguments"]["justification"] == "test"
+    [first, second], _ = trace.replay()
+    assert (first.command, first.cwd, first.exit_code) == ("echo `hello`\npytest", "/repo", 1)
+    assert (second.command, second.exit_code) == ("pwd", 0)
+    assert trace.data["extra"]["orphan_results"] == 0
+
+    # An ambiguous result must not promote the wrapper to a replayable command.
+    duplicate = Trajectory(codex_to_atif([*rows, rows[-1]], "public"))
+    assert [run.command for run in duplicate.replay()[0]] == ["pwd"]
+
+
 def test_codex_sibling_forks_keep_distinct_ids_in_the_same_directory():
     from repo2rlenv.pipelines.trajectory.adapters import codex_to_atif
 
