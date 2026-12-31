@@ -1,0 +1,98 @@
+{
+  "Becks723/codex-traces": {
+    "revision": "6186d45ef61c86d1e7712b42a483d91fbb0f74b9",
+    "license": null
+  },
+  "DedeProGames/codex-traces-pt-br": {
+    "revision": "17a54be336d40f5831c8fcc2549b459661496543",
+    "license": null
+  },
+  "Mike0021/codex-sessions": {
+    "revision": "29b52c15654087c5c5d0adcd062bfe40f6464d6b",
+    "license": null
+  },
+  "Neurips-2026-MLIntern-Repro/delivery-codex-trace": {
+    "revision": "087f19bb933ec91b08f6a71c51be9087e97d08c2",
+    "license": "other"
+  },
+  "Neurips-2026-MLIntern-Repro/est-table5-codex-trace": {
+    "revision": "08908c9fab7ae64edd7bf9dc279b74592e0b2a2c",
+    "license": null
+  },
+  "Neurips-2026-MLIntern-Repro/neurips26-four-paper-codex-traces": {
+    "revision": "f6258749d23f4964e4a96c055d6a664986dcf36d",
+    "license": "other"
+  },
+  "Neurips-2026-MLIntern-Repro/tgpo-codex-trace": {
+    "revision": "e3a47f68d8a4e20de30c18380cc0f037ac9e84b9",
+    "license": null
+  },
+  "RudraRakesh/rational-tuning-codex-traces": {
+    "revision": "e0d3511f533127aae6c7854909f11f9180b6f1f5",
+    "license": null
+  },
+  "Spydon/neurips26-reproduction-codex-trace": {
+    "revision": "8fc1f8a77b7929b006f3f0ea9d073919b93c4bfb",
+    "license": null
+  },
+  "badlogicgames/pi-mono": {
+    "revision": "dac2a1d3ba12dda597b973a791a77618ccb5f413",
+    "license": "other"
+  },
+  "build-small-hackathon/NeuroBait-Codex-Traces": {
+    "revision": "47af66414ad978c6bc336f86b8ae754ff9a89b26",
+    "license": null
+  },
+  "build-small-hackathon/agent-trace-privacy-scrubber-codex-traces": {
+    "revision": "6e6993512af39c7635b5eca94e6a098ae6a36e22",
+    "license": "mit"
+  },
+  "build-small-hackathon/best-man-speech-codex-traces": {
+    "revision": "805d59e897397561d59ec5faa8378948b492206c",
+    "license": null
+  },
+  "build-small-hackathon/lost-found-desk-codex-traces": {
+    "revision": "939ce900603d1a08e82c4609386b281454fb5dbf",
+    "license": "mit"
+  },
+  "burtenshaw/codex-trace-019f60f5": {
+    "revision": "0f23cc00aaf16d1c9bd47b079740420ebc513120",
+    "license": null
+  },
+  "cfahlgren1/codex-sessions": {
+    "revision": "87dcc5b0df77f94b8750772dce7078866d3e6877",
+    "license": "other"
+  },
+  "cfahlgren1/verizon-codex-trace": {
+    "revision": "8a4ab7f3e1296fb8209216f29239b38d73e9de62",
+    "license": null
+  },
+  "crispwisp/wisp-claude-code-sessions": {
+    "revision": "c2c90b59174318ab0b163ec9c9ac82bb879288ce",
+    "license": "mit"
+  },
+  "jdsouza/council-of-chuckles-codex-traces": {
+    "revision": "196d327316e8a1ace8ff9ce02e877373d217cef9",
+    "license": null
+  },
+  "mucahitrtn/repro-agent-traces-claude-codex": {
+    "revision": "cecb3bb6654e925076fc01a0a375c70149eaa311",
+    "license": "mit"
+  },
+  "nielsr/r3al-vit-quantization-codex-trace": {
+    "revision": "364ab50da7fc81f9789b4ea84be5d83c712cd3b6",
+    "license": "mit"
+  },
+  "saksornr/exact-instance-compression-2602-00437-codex-trace": {
+    "revision": "243532099116ab779199a8b17415af35c96ad1c0",
+    "license": null
+  },
+  "thomasmustier/pi-extensions-sessions": {
+    "revision": "d72eff68eac647517921989b250bb0b9475e2968",
+    "license": "mit"
+  },
+  "trace-commons/agent-traces": {
+    "revision": "112ebd4d03ce852b00e935d523107c3d0c9a65bf",
+    "license": "cc-by-4.0"
+  }
+}
